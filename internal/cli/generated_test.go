@@ -5731,3 +5731,63 @@ func TestGeneratedStripeDeepObjectQueryFlags(t *testing.T) {
 		}
 	}
 }
+
+// openStdin stands in for a non-terminal stdin a parent process left open and
+// never closes. Reading it is the bug (genvid-holdings/culver#3549), so it
+// errors rather than blocking the test.
+type openStdin struct{ reads atomic.Int32 }
+
+func (r *openStdin) Read([]byte) (int, error) {
+	r.reads.Add(1)
+	return 0, errors.New("stdin was read")
+}
+
+func TestGeneratedCommandArgsBodyIgnoresOpenStdin(t *testing.T) {
+	var gotBody []byte
+	mux := http.NewServeMux()
+	mux.HandleFunc("/items", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			gotBody, _ = io.ReadAll(r.Body)
+		}
+		w.WriteHeader(http.StatusCreated)
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
+
+	env := setupGeneratedEnv(t, mux)
+	c := env.newCLI()
+	c.SetArgsBodyIgnoresStdin(true)
+	stdin := &openStdin{}
+	c.Stdin = stdin
+	if err := c.Run([]string{"restish", "tapi", "create-item", "name:", "Widget"}); err != nil {
+		t.Fatalf("create-item with args body and an open stdin: %v", err)
+	}
+	if n := stdin.reads.Load(); n != 0 {
+		t.Fatalf("stdin was read %d times for a body given entirely in args", n)
+	}
+	if !bytes.Contains(gotBody, []byte(`"name":"Widget"`)) {
+		t.Fatalf("expected args request body, got %s", gotBody)
+	}
+}
+
+func TestGeneratedCommandArgsBodyIgnoresStdinStillTakesStdinBody(t *testing.T) {
+	var gotBody []byte
+	mux := http.NewServeMux()
+	mux.HandleFunc("/items", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			gotBody, _ = io.ReadAll(r.Body)
+		}
+		w.WriteHeader(http.StatusCreated)
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
+
+	env := setupGeneratedEnv(t, mux)
+	c := env.newCLI()
+	c.SetArgsBodyIgnoresStdin(true)
+	c.Stdin = strings.NewReader(`{"name":"Widget"}`)
+	if err := c.Run([]string{"restish", "tapi", "create-item"}); err != nil {
+		t.Fatalf("create-item with stdin body: %v", err)
+	}
+	if !bytes.Contains(gotBody, []byte(`"name":"Widget"`)) {
+		t.Fatalf("expected stdin request body, got %s", gotBody)
+	}
+}

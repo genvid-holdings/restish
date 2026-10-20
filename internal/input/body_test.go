@@ -2,6 +2,7 @@ package input_test
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"testing"
 
@@ -206,5 +207,41 @@ func TestBody_FormKeepsFileReferenceLiteral(t *testing.T) {
 	}
 	if got := m["file"]; got != "@upload.txt" {
 		t.Fatalf("expected literal file reference, got %v", got)
+	}
+}
+
+// unreadableStdin stands in for a stdin that is not a terminal and never
+// closes, such as one a parent process left open. Reading it is the bug, so
+// it fails loudly instead of blocking the test.
+type unreadableStdin struct{ reads int }
+
+func (r *unreadableStdin) Read([]byte) (int, error) {
+	r.reads++
+	return 0, errors.New("stdin was read")
+}
+
+func TestBody_ArgsBodyIgnoresStdin(t *testing.T) {
+	stdin := &unreadableStdin{}
+	body, err := input.Body(stdin, false, []string{"name:", "Ada"}, "", input.BodyOptions{ArgsBodyIgnoresStdin: true})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if stdin.reads != 0 {
+		t.Fatalf("stdin was read %d times for a body given entirely in args", stdin.reads)
+	}
+	m, ok := body.(map[string]any)
+	if !ok || m["name"] != "Ada" {
+		t.Fatalf("expected args body {name: Ada}, got %#v", body)
+	}
+}
+
+func TestBody_ArgsBodyIgnoresStdinStillReadsStdinWithoutArgs(t *testing.T) {
+	body, err := input.Body(strings.NewReader(`{"name":"Ada"}`), false, nil, "", input.BodyOptions{ArgsBodyIgnoresStdin: true})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	m, ok := body.(map[string]any)
+	if !ok || m["name"] != "Ada" {
+		t.Fatalf("expected stdin body {name: Ada}, got %#v", body)
 	}
 }

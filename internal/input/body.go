@@ -14,6 +14,10 @@ const MaxStdinBodyBytes = 16 << 20
 // BodyOptions controls request-body parsing.
 type BodyOptions struct {
 	Warnf func(string, ...any)
+	// ArgsBodyIgnoresStdin skips stdin whenever body args are given, so a body
+	// built entirely from args never waits on a non-terminal stdin that a parent
+	// process left open. Without args, stdin is still read (rule 2).
+	ArgsBodyIgnoresStdin bool
 }
 
 // BodyInfo describes which CLI input sources contributed to the returned body.
@@ -32,6 +36,8 @@ type BodyInfo struct {
 //     and parsed as shorthand.
 //  4. Stdin + args → stdin document is the base; args are applied as a
 //     shorthand patch on top.
+//     With BodyOptions.ArgsBodyIgnoresStdin, stdin is not read at all when
+//     args are given, and the args alone are the body (rule 3).
 //
 // The returned body is a Go value (map/slice/scalar) ready to be marshalled
 // by the content registry, or nil if there is no body.
@@ -53,7 +59,7 @@ func BodyWithInfo(stdinReader io.Reader, stdinIsTTY bool, args []string, content
 	var base any
 	var info BodyInfo
 
-	if !stdinIsTTY {
+	if !stdinIsTTY && !(bodyOpts.ArgsBodyIgnoresStdin && len(args) > 0) {
 		data, err := io.ReadAll(io.LimitReader(stdinReader, MaxStdinBodyBytes+1))
 		if err != nil {
 			return nil, info, err

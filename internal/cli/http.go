@@ -217,7 +217,8 @@ func (c *CLI) runHTTPWithOptions(cmd *cobra.Command, method string, args []strin
 		stdinIsTTY := output.IsTerminalReader(c.Stdin)
 		var err error
 		bodyVal, bodyInfo, err = input.BodyWithInfo(c.Stdin, stdinIsTTY, bodyArgs, opts.ContentType, input.BodyOptions{
-			Warnf: c.warnf,
+			Warnf:                c.warnf,
+			ArgsBodyIgnoresStdin: c.argsBodyIgnoresStdin,
 		})
 		if err != nil {
 			return fmt.Errorf("building request body: %w", err)

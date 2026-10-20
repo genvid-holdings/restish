@@ -124,6 +124,7 @@ type CLI struct {
 	createExplicitConfig    bool
 	retryUnsafeWarned       bool
 	signalHandling          bool
+	argsBodyIgnoresStdin    bool
 	quietGeneratedWarnings  bool
 	silentMode              bool
 	requestExecutionStarted bool
@@ -282,6 +283,16 @@ func (c *CLI) SetVersion(version string) {
 // does not register competing process signal handlers.
 func (c *CLI) SetSignalHandling(enabled bool) {
 	c.signalHandling = enabled
+}
+
+// SetArgsBodyIgnoresStdin controls whether a request body given as body
+// arguments skips stdin entirely. It is disabled by default, where a
+// non-terminal stdin is read as the base document and the args patch it.
+// Embedders whose users run the CLI from scripts can enable it so an
+// inherited stdin that never closes cannot stall a command whose body is
+// already complete. Without body args, stdin is still read as the body.
+func (c *CLI) SetArgsBodyIgnoresStdin(enabled bool) {
+	c.argsBodyIgnoresStdin = enabled
 }
 
 // SetDefaultConfig installs in-memory API/profile defaults that are merged
